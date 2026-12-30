@@ -40,9 +40,10 @@ Use [tools/build_hutao_25d.py](../../../tools/build_hutao_25d.py) as the canonic
 
 1. **Background, shoe floor-shadow & RGB edge decontamination (zero white fringe)**:
    - Flood-fill exterior white AND cool neutral studio floor shadows under/behind shoe soles (`y >= 0.90*h`), remove enclosed white pockets down to `area >= 4px` (protecting eye whites, light chest prints, and warm sneaker uppers), shave 1px of white-blended exterior JPEG anti-alias pixels, and run **Voronoi nearest-foreground RGB color decontamination** (`cv2.distanceTransformWithLabels`) so transparent/semi-transparent border texels carry interior foreground RGB instead of `#FFFFFF` (eliminating WebGL bilinear white halos on dark/sunset stages).
-2. **Unified torso + independent rigid arms**:
-   - Keep head, neck, side-locks, torso, clothes, and legs on a single skinned `character.png` (`z=30`, `32×48` mesh + `weights.png` with `R=head`, `A=torso`, `G=0`, `B=0`).
-   - Split `arm_l`/`arm_r` as independent rigid rotating layers (`z=24/25`, strictly **behind** `character`), anchored in the engine to torso-deformed shoulder pivots.
+2. **Unified torso + independent rigid arms (MANDATORY — prevents arm thickening & clothing stretch)**:
+   - **NEVER ship a single-layer skinned mesh (`weights.G > 0` / `weights.B > 0`) for production avatars with arm gestures**: single-layer arm skinning inevitably thickens/widens the arm cross-section and stretches adjacent bikini/clothing/veils!
+   - Keep head, neck, side-locks, torso, clothes, and legs on a single skinned `character.png` (`z=30`, `32×48` mesh + `weights.png` with `R=head`, `A=torso`, **`G=0`, `B=0`**).
+   - Split `arm_l`/`arm_r` as independent rigid rotating layers (`z=24/25`, strictly **behind** `character`), anchored in the engine to torso-deformed shoulder pivots, and split trailing hip veils/skirts (`veil_l`/`veil_r`, `z=15/16`) into independent cloth layers so arms NEVER pull or stretch clothing.
    - Constrain `character` with an explicit head/side-locks/torso/legs polygon AND keep ONLY the **single largest connected component** so stray arm-outline pixels never remain as floating black wireframe arcs on `character.png`.
 3. **Arm completion without chest clipping or outer white fringe**:
    - Bridge arm jewelry (`arm_jewelry`) strictly in its true vertical `y` band so shoulder hair never matches red/gold jewelry; never `MORPH_CLOSE` across dark clothing or hair.
@@ -51,8 +52,10 @@ Use [tools/build_hutao_25d.py](../../../tools/build_hutao_25d.py) as the canonic
 4. **Back hair & cloth completion**:
    - Trim detached flecks (`< 35px`) and keep root tuck strictly above the shoulder top (no shoulder icicles).
    - Inpaint arm-occluded lower hair using a **hair-only row-wise median gradient canvas** + `cv2.inpaint(..., INPAINT_TELEA)` + subtle vertical strand blur so arm skin never bleeds into hair gradients.
-5. **Expression & mouth overlays**:
-   - Mask strictly inside the V-shaped inner face polygon × eroded (`5×5`) face foreground alpha + smooth ellipse (`mouth_*` strictly above chin contour) to prevent jawline white spots.
+5. **Expression & natural speaking mouth overlays (Hu Tao standard)**:
+   - Balance every expression cell's cheek skin RGB to the standing portrait (`gain = clip(ref_skin / c_skin, 0.94, 1.06)`) so mouth/eye patches blend invisibly with zero color seam.
+   - Mask `mouth_i`/`mouth_a`/`mouth_o` with a tight **~21×13px Gaussian-feathered (`blur=9`) oval** strictly inside the V-shaped `inner_face_poly` × eroded (`5×5`) face foreground alpha (strictly above the chin contour) to prevent jawline spots or harsh seams.
+   - **Natural speaking mouth check**: Visually inspect `qa_<tag>_face_mouth.png` to confirm `mouth_i` / `mouth_a` / `mouth_o` map to cheerful/neutral open speaking mouths — **never** map a frowning/sad downward mouth (`⋂`) to `mouth_a`.
 6. **Motions, arm discipline & speaking contract**:
    - Include standard motions compatible with `/api/chat/motion` (`greet`, `cheer`, `heart`, `wink`, `shy`, `surprise`, `proud`, `thinking`, `nod`, `sway`).
    - **No arm wobbling/flailing**: Keep arms completely still (`0°`) during `idle` and normal `speaking` (no sinusoidal arm wiggle in engine), keep expression-only motions (`wink`, `shy`, `thinking`, `nod`) at `0°` arm swing, and match gesture arm angles to style — anime avatars may use expressive swings up to `±26°..32°`, while **photorealistic human avatars with rigid shoulder-only arms must stay calm and restrained (`±10°..15°` max)** with smooth ease-in/hold/ease-out and zero rapid back-and-forth oscillation.
