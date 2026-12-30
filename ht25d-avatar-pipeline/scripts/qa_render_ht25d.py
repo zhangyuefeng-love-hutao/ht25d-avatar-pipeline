@@ -212,19 +212,57 @@ window.__ready = true;
         print(f"Saved WebGL face/mouth QA: {face_out}")
 
 
+def audit_motions(build_dir: Path, max_arm_deg: float = 35.0, max_arm_vel: float = 65.0) -> None:
+    """Audit all motions in avatar25d.json for arm stability, smooth velocity, and zero return."""
+    meta = json.loads((build_dir / "avatar25d.json").read_text(encoding="utf-8"))
+    motions = meta.get("motions") or []
+    warnings: list[str] = []
+    print(f"Motion Audit ({len(motions)} motions, max_arm={max_arm_deg}deg, max_vel={max_arm_vel}deg/s):")
+    for m in motions:
+        mid = m.get("id", "?")
+        kfs = m.get("keyframes") or []
+        if not kfs:
+            warnings.append(f"  [WARN] {mid}: empty keyframes")
+            continue
+        peak_arm = max(max(abs(float(k.get("armL", 0))), abs(float(k.get("armR", 0)))) for k in kfs)
+        max_vel = 0.0
+        for a, b in zip(kfs, kfs[1:]):
+            dt = max(0.05, float(b.get("t", 0)) - float(a.get("t", 0)))
+            vl = abs(float(b.get("armL", 0)) - float(a.get("armL", 0))) / dt
+            vr = abs(float(b.get("armR", 0)) - float(a.get("armR", 0))) / dt
+            max_vel = max(max_vel, vl, vr)
+        end_arm = max(abs(float(kfs[-1].get("armL", 0))), abs(float(kfs[-1].get("armR", 0))))
+        print(f"  - {mid:10s}: peak_arm={peak_arm:4.1f}deg, max_vel={max_vel:5.1f}deg/s, end_arm={end_arm:.1f}deg")
+        if peak_arm > max_arm_deg:
+            warnings.append(f"  [WARN] {mid}: peak_arm {peak_arm:.1f}deg exceeds {max_arm_deg}deg")
+        if max_vel > max_arm_vel:
+            warnings.append(f"  [WARN] {mid}: arm angular velocity {max_vel:.1f}deg/s exceeds {max_arm_vel}deg/s (jerky!)")
+        if end_arm > 0.1:
+            warnings.append(f"  [WARN] {mid}: does not return arm to 0deg at end ({end_arm:.1f}deg)")
+    if warnings:
+        print("Motion Audit Warnings:")
+        for w in warnings:
+            print(w)
+    else:
+        print("Motion Audit PASSED: all motions smooth, grounded, and return to 0deg.")
+
+
 def main() -> None:
-    parser = argparse.ArgumentParser(description="HT25D green-screen & live WebGL QA renderer")
+    parser = argparse.ArgumentParser(description="HT25D green-screen, motion audit & live WebGL QA renderer")
     parser.add_argument("--build-dir", required=True, help="Unpacked HT25D directory containing avatar25d.json")
     parser.add_argument("--out-dir", required=True, help="Directory to write QA PNG sheets")
     parser.add_argument("--tag", default="v1", help="Version tag for output filenames")
     parser.add_argument("--bg", default=str(DEFAULT_BG), help="Stage background image path")
     parser.add_argument("--face-qa", action="store_true", help="Also capture speaking mouth_o & surprise face closeup")
     parser.add_argument("--chrome", default=str(DEFAULT_CHROME), help="Path to local Chrome binary")
+    parser.add_argument("--max-arm-deg", type=float, default=35.0, help="Max allowed arm swing angle (use 16 for photorealistic)")
+    parser.add_argument("--max-arm-vel", type=float, default=65.0, help="Max allowed arm angular velocity in deg/s")
     args = parser.parse_args()
 
     build_dir = Path(args.build_dir)
     out_dir = Path(args.out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
+    audit_motions(build_dir, max_arm_deg=args.max_arm_deg, max_arm_vel=args.max_arm_vel)
     render_green_layer_sheet(build_dir, out_dir / f"qa_{args.tag}_layers_green.png")
     render_webgl_qa(build_dir, out_dir, args.tag, Path(args.bg), args.face_qa, Path(args.chrome))
 

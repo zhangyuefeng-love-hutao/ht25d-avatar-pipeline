@@ -47,8 +47,9 @@ Use [tools/build_hutao_25d.py](../../../tools/build_hutao_25d.py) as the canonic
    - Inpaint arm-occluded lower hair using a **hair-only row-wise median gradient canvas** + `cv2.inpaint(..., INPAINT_TELEA)` + subtle vertical strand blur so arm skin never bleeds into hair gradients.
 5. **Expression & mouth overlays**:
    - Mask strictly inside the V-shaped inner face polygon × eroded (`5×5`) face foreground alpha + smooth ellipse (`mouth_*` strictly above chin contour) to prevent jawline white spots.
-6. **Motions & speaking contract**:
-   - Include standard motions compatible with `/api/chat/motion` (`greet`, `cheer`, `heart`, `wink`, `shy`, `surprise`, `proud`, `thinking`, `nod`, `sway`) with wide natural arm swings (`±20°..34°`).
+6. **Motions, arm discipline & speaking contract**:
+   - Include standard motions compatible with `/api/chat/motion` (`greet`, `cheer`, `heart`, `wink`, `shy`, `surprise`, `proud`, `thinking`, `nod`, `sway`).
+   - **No arm wobbling/flailing**: Keep arms completely still (`0°`) during `idle` and normal `speaking` (no sinusoidal arm wiggle in engine), keep expression-only motions (`wink`, `shy`, `thinking`, `nod`) at `0°` arm swing, and match gesture arm angles to style — anime avatars may use expressive swings up to `±26°..32°`, while **photorealistic human avatars with rigid shoulder-only arms must stay calm and restrained (`±10°..15°` max)** with smooth ease-in/hold/ease-out and zero rapid back-and-forth oscillation.
    - Match Hu Tao #1 speaking cadence (`mode: "hutao_v1"`, `smooth: 0.52`, `pollMs: 35`, `fallbackMin: 0.30`, `fallbackSpan: 0.48`, `fallbackIntervalMs: 115`, `pauseBlink: true`), keep `crystalSparkles: []` unless explicitly requested, and bump `manifest.version` on every revision.
 
 ### Phase 3 — Mandatory Visual WebGL QA (Before Any Delivery or Deploy)
@@ -67,17 +68,18 @@ It bundles `frontend/frontend/src/services/avatar25dEngine.ts` with `esbuild` an
 - `qa_<tag>_webgl_poses.png` — 4× zoomed live-background renders of `idle`, `greet`, `cheer`, `shy` (plus optional `--face-qa` for `surprise + mouth_o`).
 - `qa_<tag>_fullbody_edges.png` — **Dark-backdrop (`#1b1d24`) full-body + 3× zoomed head/hair & feet/shoes white-fringe audit** (any 1px white halo or leftover floor shadow under shoe soles is immediately visible).
 
-Inspect **ALL THREE** images with `read_file` (`MediaResolution="high"`) and verify all 8 gates:
+Inspect **ALL THREE** images with `read_file` (`MediaResolution="high"`) and verify all 9 gates (including the automated **Motion Audit** printed by `qa_render_ht25d.py`):
 1. Zero white background pockets around neck, jawline, hair gaps, or `mouth_o` chin edge.
 2. Zero floating dark outlines/arcs on `character` green-screen tile.
 3. Zero transparent slits or dark clothing slivers on `arm_l` / `arm_r` green-screen tiles.
 4. Zero white fringe / blurry halo along outer arm lineart, hair, clothes, pants, or hands on the dark-backdrop audit sheet.
 5. **Zero white/light-gray studio floor shadows or white halo beneath/between shoes and soles** on `qa_<tag>_fullbody_edges.png`.
 6. Zero chest/clothing clipping, pointy shoulder corners, or skin triangles poking out in `idle`, `greet`, `cheer`, and `shy`.
-7. Full, straight, un-notched inner upper arms/sleeves at wide open poses (`±26°..34°`) and smooth rounded shoulders.
+7. Full, straight, un-notched inner upper arms/sleeves at gesture peaks and smooth rounded shoulders.
 8. Complete, notch-free back hair behind moved arms, upright calm idle posture, and feet clearing the bottom chat button.
+9. **Motion & Arm-Stability Audit (`audit_motions`)**: `idle` and `speaking` have zero unsolicited arm wiggle; every motion starts and ends at `0°`; expression-only motions (`nod`, `shy`, `wink`, `thinking`) do not flap arms; arm angular velocity stays smooth (≤ 65 deg/s) and amplitude matches art style (≤ 16° for photorealistic avatars, ≤ 34° for stylized anime).
 
-If any gate fails, fix the builder script, rebuild, and re-run visual QA until all 8 gates pass cleanly.
+If any gate fails, fix the builder script, rebuild, and re-run visual QA until all 9 gates pass cleanly.
 
 ### Phase 4 — Build, Deploy & Atomic Live Outfit Replacement
 
