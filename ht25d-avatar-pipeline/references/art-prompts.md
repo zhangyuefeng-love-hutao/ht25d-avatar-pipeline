@@ -1,10 +1,51 @@
-# Art Generation Prompts for HT25D Avatars
+# Art Generation Prompts & Multi-Agent Image Routing (HT25D)
 
-Generate assets with `image-generator` (Nano Banana) or user-provided Gemini Banana images. Always attach existing character reference portraits (e.g. `frontend/frontend/src/assets/hutao-profile-avatar.webp` or user photos) so the face and hairstyle stay strictly on-model.
+> **Human Review Gate**: Always stop after generating the standing image and present it to the user for explicit approval before generating the 3×3 expression sheet or starting rigging/packaging. Repeat the review stop after generating the expression sheet. For real-person portraits, explicitly preserve authentic skin texture, slight blemishes/acne marks, nose/jaw proportions, and faint stubble — never over-beautify or airbrush into a generic smooth anime face.
 
-> **Human Review Gate**: Always stop after generating the standing illustration and present it to the user for explicit approval before generating the expression sheet or starting rigging/packaging. Repeat the review stop after generating the expression sheet. For real-person portraits, explicitly preserve authentic skin texture, slight blemishes/acne marks, nose/jaw proportions, and faint stubble — never over-beautify or airbrush into a generic smooth anime face.
+---
 
-## 1. Front Standing Illustration (`864×1152`, 3:4 Portrait)
+## 0. Multi-Agent Image Provider Routing
+
+| Agent / Environment | Recommended Tool / API | Standing Size | 3×3 Sheet Size | Key Notes |
+| :--- | :--- | :--- | :--- | :--- |
+| **Antigravity** | `image-generator` (Nano Banana) | Native 3:4 (`864×1152`) | Native 1:1 (`1024×1024`) | Max 3 `ImagePaths`; if >2 face refs, stitch a side-by-side collage first. On HTTP 429/503, stop and hand prompts to user. |
+| **Codex / OpenAI Images** | `images.edit` (with reference photos) or `images.generate` (`gpt-image-1`) | `1024x1536` (3:4, downsample to `864×1152`) | `1024x1024` | Set `quality="high"`, `input_fidelity="high"` (for real-person likeness), `background="opaque"` (`#FFFFFF` flat backdrop). Pass up to 4 reference photos directly or a clean collage. |
+| **Gemini Banana Web** | User browser UI | 3:4 portrait (`1500×2000` / `864×1152`) | 1:1 square (`2000×2000` / `1024×1024`) | Provide ready-to-paste standing + 3×3 prompts; user uploads approved outputs back to workspace. |
+
+### Codex / OpenAI Images Reference Snippet (Python)
+
+```python
+from openai import OpenAI
+client = OpenAI()
+
+# Step 1: Standing A-pose portrait from reference photo(s)
+with open("ref_face.jpg", "rb") as ref:
+    res = client.images.edit(
+        model="gpt-image-1",
+        image=[ref],
+        prompt=STANDING_PROMPT,
+        size="1024x1536",
+        quality="high",
+        input_fidelity="high",
+        background="opaque",
+    )
+
+# Step 2: After user approves standing.png, lock 3x3 expression sheet to standing.png ONLY
+with open("01_standing.png", "rb") as standing:
+    res_expr = client.images.edit(
+        model="gpt-image-1",
+        image=[standing],
+        prompt=EXPRESSION_SHEET_PROMPT,
+        size="1024x1024",
+        quality="high",
+        input_fidelity="high",
+        background="opaque",
+    )
+```
+
+---
+
+## 1A. Front Standing — Anime / 2D Illustration (`3:4`, `864×1152`)
 
 Required layout rules for clean automatic rigging:
 - **Pure `#FFFFFF` flat studio background** (zero gradient, zero floor shadow, zero ambient glow).
@@ -21,7 +62,18 @@ Composition: full body from top of head to bottom of shoes centered vertically i
 Background: pure flat #FFFFFF solid white background, zero floor shadow, zero glow, zero particles, crisp clean anime lineart ready for Live2D layer separation.
 ```
 
-## 2. 3×3 Expression & Lip-Sync Sheet (`1024×1024`, 1:1 Square)
+## 1B. Front Standing — Photorealistic Real-Person Studio Photo (`3:4`, `864×1152` / `1024×1536`)
+
+Use when the user wants a **real, unretouched, non-anime** digital human of a real person:
+```text
+RAW, UNRETOUCHED, PHOTOREALISTIC full-body front-facing studio photograph (3:4 portrait) of the EXACT real person from the attached reference photos.
+Style: genuine crisp real-life DSLR photograph ONLY (ZERO anime, ZERO 2D illustration, ZERO comic lineart, ZERO 3D render, ZERO beauty filter, ZERO skin smoothing).
+Face & likeness (CRITICAL): faithfully preserve real face shape, jaw/cheeks, nose width, natural lips, eyeglasses (if worn), hairstyle, authentic raw skin texture (pores, light blemishes/acne marks, uneven tone, faint stubble if present), and natural everyday body build.
+Outfit: <detailed realistic outfit & footwear description; prefer clean short/long sleeves without loose flapping aprons covering hips/arms>.
+Pose & background (STRICT for 2.5D rigging): strictly symmetrical straight-on front standing A-pose, head upright facing straight into camera, shoulders level, both arms straight and angled outward ~22 degrees away from torso and trousers with a clear solid white gap all the way down, empty relaxed hands, legs straight and slightly apart, full head-to-toe including full shoes visible with comfortable top/bottom margins. Flat uniform pure #FFFFFF seamless white studio backdrop, even flat front lighting, ZERO floor shadow, ZERO vignette, ZERO text.
+```
+
+## 2. 3×3 Expression & Lip-Sync Sheet (`1:1`, `1024×1024`)
 
 Required layout rules for ≥ 0.94 template alignment onto the standing face:
 - Attach the **final approved standing illustration** as the sole visual reference.

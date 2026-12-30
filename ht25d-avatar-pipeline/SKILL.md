@@ -1,32 +1,38 @@
 ---
 name: ht25d-avatar-pipeline
 description: >-
-  End-to-end production workflow for designing, generating, rigging, packaging, WebGL-QA verifying,
-  and deploying HT25D (Live2D-like 2.5D interactive) digital human avatars and wardrobe outfits
-  in the duihua system. Use when the user asks to create a new 2.5D avatar or outfit, convert
-  character illustrations into an HT25D zip package, fix visual/rigging artifacts (clipping,
-  fringing, missing limbs, expression leaks), or atomically replace an outfit on production.
+  End-to-end multi-agent production workflow (Antigravity, Codex, Claude Code, Gemini CLI) for
+  designing, generating, rigging, packaging, WebGL-QA verifying, and deploying HT25D (Live2D-like
+  2.5D interactive) digital human avatars and wardrobe outfits. Supports Antigravity image-generator
+  (Nano Banana), Codex / OpenAI Images (images.edit / images.generate), Gemini Banana Web, or
+  user-supplied local images. Use when creating a new 2.5D avatar or outfit, converting illustrations
+  or photos into an HT25D zip package, fixing visual/rigging/motion artifacts, or deploying updates.
 ---
 
 # HT25D 2.5D Digital Human & Outfit Pipeline
 
-Build studio-grade HT25D (`avatar25d.json` inside `.zip`/`.7z`) avatars and wardrobe outfits that render cleanly in `Avatar25dEngine`, pass visual WebGL inspection, and integrate with the `/api/chat/motion` and wardrobe (`/outfits`) systems.
+Build studio-grade HT25D (`avatar25d.json` inside `.zip`/`.7z`) avatars and wardrobe outfits that render cleanly in `Avatar25dEngine`, pass automated visual + motion WebGL inspection, and deploy cleanly to production. Designed to run seamlessly across **Antigravity**, **Codex**, and other AI coding agents.
 
 ## When to Read References
 
+- Before generating or editing character artwork (Antigravity, Codex `images`, or Gemini Banana), read [Art Generation Prompts & Multi-Agent Image Routing](./references/art-prompts.md).
 - Before modifying layer segmentation, rigging, weights, motions, or `avatar25dEngine.ts`, read [HT25D Spec & Verified Pitfalls](./references/ht25d-spec-and-pitfalls.md).
-- Before generating source character artwork, read [Art Generation Prompts](./references/art-prompts.md).
+- For the next-generation `.ht25d` v2 format & HT25D Studio platform roadmap, see [HT25D Studio Platform Plan](../../../docs/HT25D_STUDIO_PLATFORM_PLAN.md).
 
 ## End-to-End Workflow
 
-### Phase 1 — Generate Artwork & Mandatory Human Review Gate
+### Phase 1 — Multi-Agent Artwork Generation & Mandatory Human Review Gate
 
-1. Inspect any existing character portrait/preview in `frontend/frontend/src/assets/` (or user-provided references) so facial features, skin texture, blemishes/details, eyes, and hairstyle stay 100% faithful to the real person/character (do NOT over-beautify or airbrush real faces).
-2. Generate the **front standing illustration (`864×1152`, 3:4)** first (via `image-generator` or user-supplied Nano Banana outputs) using the constraints in [art-prompts.md](./references/art-prompts.md):
-   - Pure `#FFFFFF` studio background, strictly symmetrical front A-pose, full body head-to-toe with visible shoes, arms angled ~20–25° away from torso, crisp dark lineart, zero cast shadows.
-3. **MANDATORY HUMAN REVIEW STOP**: Present the generated standing illustration directly to the user and **wait for explicit approval** before generating the expression sheet or starting Phase 2 rigging/packaging. If the user requests changes to likeness, skin texture, body build, outfit, or pose, regenerate and ask for review again.
-4. After standing-art approval, generate the **3×3 expression & lip-sync sheet (`1024×1024`)** using the approved standing illustration as the sole reference (identical face geometry, skin texture, bangs, lighting, and tone).
-5. Verify OpenCV template-match alignment of cell `(0,0)` onto the standing face achieves correlation **≥ 0.94** and **show the expression sheet to the user for confirmation** before packaging. If rejected or misaligned, regenerate before entering Phase 2.
+1. **Inspect references first**: Check existing character portraits in `frontend/frontend/src/assets/` or user-uploaded photos so face geometry, skin texture, blemishes/details, eyes, and hairstyle stay 100% faithful (never over-beautify or airbrush real faces). If more than 2 reference photos exist, composite them into a single side-by-side collage (`ref_collage.jpg`) so image APIs with image-count limits (`maxItems: 3`) still see all angles.
+2. **Route image generation by active agent/provider** (see [art-prompts.md](./references/art-prompts.md) for exact parameters & templates):
+   - **Antigravity**: Call `image-generator` (Nano Banana) with up to 3 reference images.
+   - **Codex / OpenAI Images**: Call `images.edit` (when reference photos exist) or `images.generate` with `model="gpt-image-1"`, `size="1024x1536"` (3:4 portrait, cleanly downsampled to `864×1152`) for standing art and `size="1024x1024"` for the 3×3 expression sheet, `quality="high"`, `background="opaque"` (`#FFFFFF` flat backdrop; or `background="transparent"` if verified clean on dark `#1b1d24`).
+   - **Gemini Banana Web / User-Supplied**: If an image API hits quota/capacity limits (HTTP 429 / 503), **do NOT loop retries** — immediately output the ready-to-paste standing + 3×3 prompts and pause for the user to supply the generated images.
+3. **Generate the front standing image first (`3:4`, canonical `864×1152`)**:
+   - Pure `#FFFFFF` studio backdrop, strictly symmetrical front A-pose, full body head-to-toe with visible shoes, arms angled ~20–25° away from torso with clear white gap all the way down, zero cast shadows.
+4. **MANDATORY HUMAN REVIEW STOP #1**: Present the standing image directly to the user and **wait for explicit approval** before generating the expression sheet or starting Phase 2 rigging/packaging. If the user requests changes to likeness, realism/style, skin texture, build, or outfit, regenerate and ask for review again.
+5. **Generate the 3×3 expression & lip-sync sheet (`1:1`, `1024×1024` or `2000×2000`)** using the approved standing image as the **sole visual reference** (locking identical face contour, glasses/hair, skin texture, and lighting).
+6. **Align & Human Review Stop #2**: Verify OpenCV `matchTemplate` alignment of cell `(0,0)` onto the standing face achieves correlation **≥ 0.94** and confirm the expression sheet with the user before entering Phase 2.
 
 ### Phase 2 — Segment Layers, Rig & Build HT25D Package
 
