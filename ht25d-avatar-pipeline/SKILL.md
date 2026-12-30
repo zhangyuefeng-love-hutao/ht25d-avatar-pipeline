@@ -40,9 +40,10 @@ Use [tools/build_hutao_25d.py](../../../tools/build_hutao_25d.py) as the canonic
 
 1. **Background, shoe floor-shadow & RGB edge decontamination (zero white fringe)**:
    - Flood-fill exterior white AND cool neutral studio floor shadows under/behind shoe soles (`y >= 0.90*h`), remove enclosed white pockets down to `area >= 4px` (protecting eye whites, light chest prints, and warm sneaker uppers), shave 1px of white-blended exterior JPEG anti-alias pixels, and run **Voronoi nearest-foreground RGB color decontamination** (`cv2.distanceTransformWithLabels`) so transparent/semi-transparent border texels carry interior foreground RGB instead of `#FFFFFF` (eliminating WebGL bilinear white halos on dark/sunset stages).
-2. **Unified torso + independent rigid arms**:
+2. **Unified torso + independent multi-joint articulated arms (Shoulder → Elbow → Wrist)**:
    - Keep head, neck, side-locks, torso, clothes, and legs on a single skinned `character.png` (`z=30`, `32×48` mesh + `weights.png` with `R=head`, `A=torso`, `G=0`, `B=0`).
-   - Split `arm_l`/`arm_r` as independent rigid rotating layers (`z=24/25`, strictly **behind** `character`), anchored in the engine to torso-deformed shoulder pivots.
+   - Split `arm_l`/`arm_r` as independent multi-joint articulated layers (`z=24/25`, strictly **behind** `character`, fine mesh `[16, 40]`), anchored in the engine to torso-deformed shoulder pivots with **explicit anatomical `joints: { "elbow": [ex, ey], "wrist": [wx, wy] }`**.
+   - **Bone-axis projection (ZERO arm thickening / ZERO ballooning)**: Engine rotates the hand around `wrist` along the forearm axis and the forearm+hand around `elbow` along the upper-arm axis so every pixel across the limb cross-section rotates by the exact same angle — keeping upper-arm and forearm width 100% constant during bending, while back hair and veils stay completely independent!
    - Constrain `character` with an explicit head/side-locks/torso/legs polygon AND keep ONLY the **single largest connected component** so stray arm-outline pixels never remain as floating black wireframe arcs on `character.png`.
 3. **Arm completion without chest clipping or outer white fringe**:
    - Bridge arm jewelry (`arm_jewelry`) strictly in its true vertical `y` band so shoulder hair never matches red/gold jewelry; never `MORPH_CLOSE` across dark clothing or hair.
@@ -53,9 +54,14 @@ Use [tools/build_hutao_25d.py](../../../tools/build_hutao_25d.py) as the canonic
    - Inpaint arm-occluded lower hair using a **hair-only row-wise median gradient canvas** + `cv2.inpaint(..., INPAINT_TELEA)` + subtle vertical strand blur so arm skin never bleeds into hair gradients.
 5. **Expression & mouth overlays**:
    - Mask strictly inside the V-shaped inner face polygon × eroded (`5×5`) face foreground alpha + smooth ellipse (`mouth_*` strictly above chin contour) to prevent jawline white spots.
-6. **Motions, arm discipline & speaking contract**:
+6. **Motions, anatomical biomechanics, anti-deformation & speaking contract**:
    - Include standard motions compatible with `/api/chat/motion` (`greet`, `cheer`, `heart`, `wink`, `shy`, `surprise`, `proud`, `thinking`, `nod`, `sway`).
-   - **No arm wobbling/flailing**: Keep arms completely still (`0°`) during `idle` and normal `speaking` (no sinusoidal arm wiggle in engine), keep expression-only motions (`wink`, `shy`, `thinking`, `nod`) at `0°` arm swing, and match gesture arm angles to style — anime avatars may use expressive swings up to `±26°..32°`, while **photorealistic human avatars with rigid shoulder-only arms must stay calm and restrained (`±10°..15°` max)** with smooth ease-in/hold/ease-out and zero rapid back-and-forth oscillation.
+   - **Anatomical Biomechanics & Anti-Deformation (人体力学与防大变形硬性规范)**:
+     - **Full-length rigid-bone arm weighting (zero rubber-balloon elbows)**: Arm weights MUST cover the entire anatomical limb from shoulder through elbow, forearm, wrist, and fingertips along the A-pose diagonal — NEVER terminate arm weights mid-forearm/at waist (which pins the hand and balloons the elbow!). Keep torso/waist/hips strictly at `wArm = 0`.
+     - **Asymmetric physiological joint ROM (禁止反折与胸腔穿模)**: `armL ∈ [-12°, +26°]`, `armR ∈ [-26°, +12°]` (outward swing natural, inward capped to avoid chest clipping); `elbowL ∈ [-8°, +38°]`, `elbowR ∈ [-38°, +8°]` (human elbow flexes inward/upward only, never hyperextends backward); `headX ∈ [-22°, +22°]`, `headY ∈ [-16°, +16°]`, `headZ ∈ [-14°, +14°]`, `bodyZ ∈ [-4°, +4°]`.
+     - **Volume-preserving skinning + soft-body separation**: Never add artificial sine-shear/rubber-bend offsets to arms; pair rigid bone rotation with subtle anatomical clavicle lift (`~5–6px` on outward raise). Keep soft-body secondary motion (hair, ribbons, veils, breathing) decoupled from rigid limb bones.
+     - **Interior white-pocket & edge decontamination**: Even for single-image Studio imports, always remove all 4-corner exterior white, enclosed interior white pockets (armpits/waist/hair/leg gaps, protecting the face/eye ellipse), and 1px JPEG white halo before Voronoi RGB decontamination so no white blocks or halos ever appear during motion.
+   - **No arm wobbling/flailing**: Keep arms completely still (`0°`) during `idle` and normal `speaking` (no sinusoidal arm wiggle in engine), keep expression-only motions (`wink`, `shy`, `thinking`, `nod`) at `0°` arm swing, and match gesture arm angles to style — anime avatars may use expressive swings up to `±26°`, while **photorealistic human avatars with rigid shoulder-only arms must stay calm and restrained (`±10°..15°` max)** with smooth ease-in/hold/ease-out and zero rapid back-and-forth oscillation.
    - Match Hu Tao #1 speaking cadence (`mode: "hutao_v1"`, `smooth: 0.52`, `pollMs: 35`, `fallbackMin: 0.30`, `fallbackSpan: 0.48`, `fallbackIntervalMs: 115`, `pauseBlink: true`), keep `crystalSparkles: []` unless explicitly requested, and bump `manifest.version` on every revision.
 
 ### Phase 3 — Mandatory Visual WebGL QA (Before Any Delivery or Deploy)
@@ -102,6 +108,6 @@ python .agents/skills/ht25d-avatar-pipeline/scripts/deploy_outfit_atomic.py `
   --expect-version 8
 ```
 
-This uploads via SFTP, extracts with `app.services.model_archive.extract_model`, recomputes `motion_manifest` via `build_motion_manifest` (storing the returned JSON string directly without double-encoding), atomically swaps the outfit directory, verifies `version` and layer SHA256 hashes 100% match local build files, and checks `https://your-domain.example/api/health` returns `200`.
+This uploads via SFTP, extracts with `app.services.model_archive.extract_model`, recomputes `motion_manifest` via `build_motion_manifest` (storing the returned JSON string directly without double-encoding), atomically swaps the outfit directory, verifies `version` and layer SHA256 hashes 100% match local build files, and checks `https://hutao1314.xyz/api/health` returns `200`.
 
 3. **Finalize docs & Git**: Update `AI_UPDATES.md` (and `HANDOFF.md` on releases) with commit hash, backup path (if app deployed), SHA256 hashes, and QA sheet links; commit, push to `origin main`, verify `git status -sb` is clean, and remind the user to hard-refresh (`Ctrl + F5`).

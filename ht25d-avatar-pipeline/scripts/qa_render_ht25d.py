@@ -33,6 +33,17 @@ DEFAULT_ESBUILD = REPO_ROOT / "frontend/frontend/node_modules/.bin/esbuild.cmd"
 DEFAULT_CHROME = Path(r"C:\Program Files\Google\Chrome\Application\chrome.exe")
 
 
+def _imread(path: Path, flags: int = cv2.IMREAD_UNCHANGED) -> np.ndarray:
+    return cv2.imdecode(np.fromfile(str(path), dtype=np.uint8), flags)
+
+
+def _imwrite(path: Path, img: np.ndarray) -> None:
+    ok, buf = cv2.imencode(path.suffix or ".png", img)
+    if not ok:
+        raise RuntimeError(f"Failed to encode {path}")
+    path.write_bytes(buf.tobytes())
+
+
 def render_green_layer_sheet(build_dir: Path, out_path: Path) -> None:
     meta = json.loads((build_dir / "avatar25d.json").read_text(encoding="utf-8"))
     cw = int(meta["canvas"]["width"])
@@ -44,7 +55,7 @@ def render_green_layer_sheet(build_dir: Path, out_path: Path) -> None:
     x0, x1 = int(cw * 0.32), int(cw * 0.68)
     for name in names:
         p = parts[name]
-        im = cv2.imread(str(build_dir / p["file"]), cv2.IMREAD_UNCHANGED)
+        im = _imread(build_dir / p["file"], cv2.IMREAD_UNCHANGED)
         canvas = np.zeros((ch, cw, 4), dtype=np.uint8)
         b = p["box"]
         canvas[b["y"]:b["y"] + b["h"], b["x"]:b["x"] + b["w"]] = im
@@ -54,7 +65,7 @@ def render_green_layer_sheet(build_dir: Path, out_path: Path) -> None:
         comp = (crop[:, :, :3].astype(np.float32) * alpha + bg * (1.0 - alpha)).astype(np.uint8)
         tiles.append(cv2.resize(comp, (comp.shape[1] * 2, comp.shape[0] * 2), interpolation=cv2.INTER_NEAREST))
     out = np.hstack(tiles)
-    cv2.imwrite(str(out_path), out)
+    _imwrite(out_path, out)
     print(f"Saved green-screen layer QA: {out_path} ({out.shape})")
 
 
@@ -185,7 +196,7 @@ window.__ready = true;
         closeups.append(cv2.resize(crop, (crop.shape[1] * 2, crop.shape[0] * 2), interpolation=cv2.INTER_CUBIC))
     grid = np.vstack([np.hstack(closeups[:2]), np.hstack(closeups[2:])])
     poses_out = out_dir / f"qa_{tag}_webgl_poses.png"
-    cv2.imwrite(str(poses_out), grid)
+    _imwrite(poses_out, grid)
     print(f"Saved WebGL 4-pose closeup QA: {poses_out} ({grid.shape})")
 
     # Build full-body + zoomed feet & silhouette dark-backdrop white-fringe audit sheet
@@ -198,7 +209,7 @@ window.__ready = true;
     top_panel = cv2.resize(top_crop, (620, 500), interpolation=cv2.INTER_CUBIC)
     edge_sheet = np.hstack([full_panel, np.vstack([top_panel, feet_panel])])
     edge_out = out_dir / f"qa_{tag}_fullbody_edges.png"
-    cv2.imwrite(str(edge_out), edge_sheet)
+    _imwrite(edge_out, edge_sheet)
     print(f"Saved dark-backdrop fullbody & feet edge QA: {edge_out} ({edge_sheet.shape})")
 
     if face_qa and face_shots:
@@ -208,7 +219,7 @@ window.__ready = true;
             crop = arr[110:360, 400:800]
             f_tiles.append(cv2.resize(crop, (crop.shape[1] * 2, crop.shape[0] * 2), interpolation=cv2.INTER_CUBIC))
         face_out = out_dir / f"qa_{tag}_face_mouth.png"
-        cv2.imwrite(str(face_out), np.hstack(f_tiles))
+        _imwrite(face_out, np.hstack(f_tiles))
         print(f"Saved WebGL face/mouth QA: {face_out}")
 
 
